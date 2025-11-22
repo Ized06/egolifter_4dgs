@@ -30,6 +30,7 @@ from model.unc_2d_unet import Unc2DUnet
 from utils.routines import load_from_model_path
 from utils.pca import compute_feat_pca_from_renders
 from utils.vis import resize_image
+import pdb
 
 
 @hydra.main(version_base=None, config_path="conf", config_name="render")
@@ -56,7 +57,7 @@ def main(cfg_render : DictConfig) -> None:
         do_pca_render = cfg.model.dim_extra > 0
 
     L.seed_everything(cfg.seed)
-    
+    do_pca_render = False
     # Downsample a subset of the data and compute a PCA in the space of rendered features
     if do_pca_render:
         pca = compute_feat_pca_from_renders(scene, cfg_render.render_subset, [model])
@@ -98,8 +99,12 @@ def main(cfg_render : DictConfig) -> None:
             end.record()
             torch.cuda.synchronize()
             render_times.append(start.elapsed_time(end))
-            
-            render, gt_image_processed = scene.postProcess(render_pkg["render"], gt_image, viewpoint_cam)
+            if cfg.model.name == "gaussian_4d_two_set_id":
+                render_1, gt_image_processed = scene.postProcess(render_pkg["render_1"], gt_image, viewpoint_cam)
+                render_2, gt_image_processed = scene.postProcess(render_pkg["render_2"], gt_image, viewpoint_cam)
+                render = render_1
+            else:
+                render, gt_image_processed = scene.postProcess(render_pkg["render"], gt_image, viewpoint_cam)
             render = render.clamp(0.0, 1.0) # (3, H, W)
             
             # print(render.shape)
@@ -112,6 +117,20 @@ def main(cfg_render : DictConfig) -> None:
             # print(render_vis.shape)
             render_vis = (render_vis * 255).astype(np.uint8)
             imageio.imwrite(os.path.join(render_folder, '{0:05d}'.format(batch_idx) + f".{cfg_render.save_ext}"), render_vis)
+            
+            if cfg.model.name == "gaussian_4d_two_set_id":
+                max_indices = torch.argmax(render_pkg["render_features_1"], dim=0).cpu().numpy()
+                max_indices_normalized = (max_indices/5 * 255).astype(np.uint8)
+                max_indices_normalized = np.repeat(max_indices_normalized[:, :, np.newaxis], 3, axis=2)
+                if scene.scene_type == SceneType.ARIA:
+                    feature_img = np.rot90(max_indices_normalized, k=-1)
+                else:
+                    feature_img = max_indices_normalized
+                render_folder_feature = render_folder + "_feature"
+                if not os.path.exists(render_folder_feature):
+                    os.makedirs(render_folder_feature)
+            
+                imageio.imwrite(os.path.join(render_folder_feature, '{0:05d}'.format(batch_idx) + f".{cfg_render.save_ext}"), feature_img)
             
             if do_pca_render:
                 render_feat = render_pkg["render_features"].permute(1, 2, 0).cpu().numpy() # (H, W, D)
@@ -181,8 +200,12 @@ def main(cfg_render : DictConfig) -> None:
     clip_gt = ImageSequenceClip(gt_paths, fps=cfg_render.fps)
     render_paths = natsorted(glob(os.path.join(render_folder, f"*.{cfg_render.save_ext}")))
     clip_render = ImageSequenceClip(render_paths, fps=cfg_render.fps)
-    clips = [[clip_gt, clip_render]]
-
+    if cfg.model.name == "gaussian_4d_two_set_id":
+        render_path_features = natsorted(glob(os.path.join(render_folder_feature, f"*.{cfg_render.save_ext}")))
+        clip_render_feature = ImageSequenceClip(render_path_features, fps=cfg_render.fps)
+        clips = [[clip_gt, clip_render, clip_render_feature]]
+    else:
+        clips = [[clip_gt, clip_render]]
     if do_pca_render:
         feat_paths = natsorted(glob(os.path.join(feat_folder, f"*.{cfg_render.save_ext}")))
         clip_feat = ImageSequenceClip(feat_paths, fps=cfg_render.fps)

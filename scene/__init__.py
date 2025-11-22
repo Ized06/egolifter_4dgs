@@ -35,6 +35,43 @@ from scene.cameras import camera_to_JSON, Camera
 
 from utils.constants import BAD_ARIA_PILOT_SCENES
 from utils.contrastive import ContrastManager
+import torch.nn.functional as F
+import pdb
+from tqdm import tqdm
+
+
+def compute_motion_weights_from_camera_dataset(dataset, use_key="sam_segmask",cameras=None, gamma= 100):
+    scores = []
+    for i in tqdm(range(len(dataset) - 1)):
+        sample_t = dataset[i]
+        sample_t1 = dataset[i + 1]
+
+        # Choose the mask to compare
+        if use_key not in sample_t or use_key not in sample_t1:
+            raise ValueError(f"{use_key} not found in dataset samples")
+
+        mask_t = sample_t[use_key]
+        mask_t1 = sample_t1[use_key]
+
+        pose_t = cameras[i].T
+        pose_t1 = cameras[i + 1].T
+        # Compute the motion score
+        # Here we use the translation part of the camera pose to compute the motion score
+        motion_score = np.linalg.norm(pose_t - pose_t1)
+
+        # Ensure they are tensors and same shape
+        if isinstance(mask_t, torch.Tensor):
+            mask_t = mask_t.cpu().numpy()
+        if isinstance(mask_t1, torch.Tensor):
+            mask_t1 = mask_t1.cpu().numpy()
+
+        mask_score = np.sum(mask_t != mask_t1)
+        total_score = mask_score + gamma * motion_score
+        scores.append(total_score)
+
+    scores = np.array(scores, dtype=np.float32)
+    scores = (scores + 1e-4) / (scores.sum() + 1e-4)  # normalize
+    return scores
 
 
 class CameraDataset(Dataset):
@@ -58,6 +95,9 @@ class CameraDataset(Dataset):
         name="train", 
         scale=1.0,
         contrast_manager=None,
+        use_depth=False,
+        use_non_rigid_segmask=False,
+        use_sam_mask=False,
     ):
         self.cameras = cameras
         self.full_res = full_res
@@ -67,6 +107,9 @@ class CameraDataset(Dataset):
         self.name = name
         self.scale = scale
         self.contrast_manager = contrast_manager
+        self.use_depth = use_depth
+        self.use_non_rigid_segmask = use_non_rigid_segmask
+        self.use_sam_mask = use_sam_mask
         
         # Convert the masks to CPU
         for n in self.valid_mask_by_name.keys():
@@ -126,14 +169,25 @@ class CameraDataset(Dataset):
                     seg_mask = pickle.load(f) # (1408, 1408)
                 dynamic_mask = np.isin(seg_mask, self.scene_info.seg_dynamic_ids)
                 dynamic_mask = torch.from_numpy(dynamic_mask).float().unsqueeze(0) # (1, 1408, 1408), in {0, 1}
+                real_dynamic_mask = np.isin(seg_mask, self.scene_info.seg_real_dynamic_ids)
+                real_dynamic_mask = torch.from_numpy(real_dynamic_mask).float().unsqueeze(0)
+                human_mask = np.isin(seg_mask, self.scene_info.seg_human_ids)
+                human_mask = torch.from_numpy(human_mask).float().unsqueeze(0)
             else:
                 raise NotImplementedError(f"Segmentation mask {cam.seg_path} is not supported yet.")
             
             # Compute the masks for dynamic and static objects
             batch["dynamic_mask"] = dynamic_mask * valid_mask
+            batch["real_dynamic_mask"] = real_dynamic_mask * valid_mask
+            batch["human_mask"] = human_mask * valid_mask
             batch['static_mask'] = (1.0 - dynamic_mask) * valid_mask
             
             batch['seg_mask'] = torch.from_numpy(seg_mask.astype(np.int64)).unsqueeze(0) # (1, 1408, 1408)
+
+            dynamic_gt_ids = [5088986324492718,4469271893111727]
+            dynamic_gt_masks_from_ids = np.isin(seg_mask, dynamic_gt_ids)
+            dynamic_gt_masks_from_ids = torch.from_numpy(dynamic_gt_masks_from_ids).float().unsqueeze(0) # (1, 1408, 1408)
+            batch['dynamic_gt_masks_from_ids'] = dynamic_gt_masks_from_ids * valid_mask
 
         if self.scene_info.query_2dseg is not None:
             batch['query_2dseg'] = self.scene_info.query_2dseg[cam.image_name]
@@ -145,6 +199,30 @@ class CameraDataset(Dataset):
             mask_image = self.contrast_manager.get_mask(cam)
             batch['mask_image'] = mask_image
         
+        if self.use_depth:
+            with gzip.open(cam.depth_path, "rb") as f:
+                depth = pickle.load(f)
+            batch['depth'] = depth
+        
+        if self.use_non_rigid_segmask:
+            non_rigid_segmask = Image.open(cam.non_rigid_segmask_subpath)
+            resolution = getResolution(self.full_res, non_rigid_segmask, self.scale)
+            resized_non_rigid_segmask = PILtoTorch(non_rigid_segmask, resolution)
+            # resized_non_rigid_segmask = (resized_non_rigid_segmask != 0).to(resized_non_rigid_segmask.dtype)
+            batch['non_rigid_segmask'] = resized_non_rigid_segmask
+        
+        if self.use_sam_mask:
+            if 'dev1' in cam.sam_subpath:
+                batch['sam_segmask'] = torch.zeros([1408, 1408])
+            else:
+                sam_mask = np.load(cam.sam_subpath)
+                sam_mask = np.rot90(sam_mask).copy()
+                mask_image = torch.from_numpy(sam_mask)
+                mask_image = mask_image.unsqueeze(0).unsqueeze(0)
+                rescaled_mask = F.interpolate(mask_image.float(),scale_factor=2, mode='nearest')
+                rescaled_mask = rescaled_mask.squeeze(0).squeeze(0)
+                batch['sam_segmask'] = rescaled_mask
+
         return batch
 
 class Scene:
@@ -300,13 +378,41 @@ class Scene:
             name = subset,
             scale = scale,
             contrast_manager=self.contrast_manager,
+            use_depth=self.cfg.scene.use_depth,
+            use_non_rigid_segmask=self.cfg.scene.use_non_rigid_segmask,
+            use_sam_mask=self.cfg.scene.use_sam_mask,
         )
-        dataloader = torch.utils.data.DataLoader(
-            dataset, 
-            batch_size=1, 
-            shuffle=shuffle, 
-            num_workers=num_workers,
-        )
+        # if subset == "train":
+        if False:
+            # motion_weights = compute_motion_weights_from_camera_dataset(dataset, use_key="sam_segmask",cameras=cameras)
+            # motion_weights = np.append(motion_weights, motion_weights[-1])  
+            if os.path.exists("./motion_weights_camera.npy"):
+                motion_weights = np.load("./motion_weights_camera.npy")
+            else:
+                motion_weights = compute_motion_weights_from_camera_dataset(dataset, use_key="sam_segmask",cameras=cameras)
+                motion_weights = np.append(motion_weights, motion_weights[-1])     
+                
+
+            sampler = torch.utils.data.WeightedRandomSampler(
+                weights=motion_weights,
+                num_samples=len(motion_weights),  # or more if you want repeated sampling
+                replacement=True  # allows sampling same frame multiple times
+            )
+            dataloader = torch.utils.data.DataLoader(
+                    dataset,
+                    batch_size=1,
+                    sampler=sampler,
+                    shuffle=False,  # must be False if sampler is set
+                    num_workers=num_workers
+                )
+        else:
+            
+            dataloader = torch.utils.data.DataLoader(
+                dataset, 
+                batch_size=1, 
+                shuffle=shuffle, 
+                num_workers=num_workers,
+            )
         return dataloader
         
     def get_camera_poses(self, subset = "train"):
@@ -411,6 +517,33 @@ class Scene:
             render_image = render_image * valid_mask
 
         return render_image, gt_image
+
+    def postProcessDepth(
+            self, 
+            render_depth: torch.Tensor, 
+            depth_anno: torch.Tensor, 
+            camera: Camera, 
+            scale = 1.0,
+            use_disparity= False,
+        ):
+        '''
+        Post process Gt and rendered depths
+        Only effective on the Aria dataset
+        '''
+        if (self.vignette_by_name) and (camera.vignette_subpath is not None):
+            if self.scene_type == SceneType.ARIA and self.cfg.scene.use_depth:
+                if use_disparity:
+                    render_depth = 1.0 / (render_depth + 1e-5)
+                    depth_anno = 1.0 / (depth_anno + 1e-5)
+                vignette = self.vignette_by_name[camera.vignette_subpath][scale] # (3, H, W)
+                vignette_valid_mask = torch.all(vignette != torch.tensor([0.0, 0.0, 0.0]).unsqueeze(1).unsqueeze(2).cuda(), dim=0).squeeze(0) # (1, H, W)
+
+                depth_anno = depth_anno * vignette_valid_mask
+                render_depth = render_depth * vignette_valid_mask
+
+                depth_anno[depth_anno == 1/(1e-5)] = 0
+                render_depth[render_depth == 1/(1e-5)] = 0
+        return render_depth, depth_anno
 
     def save(self, iteration):
         point_cloud_path = os.path.join(self.model_path, f"point_cloud/iteration_{iteration}")

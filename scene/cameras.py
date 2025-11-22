@@ -34,6 +34,9 @@ class Camera(nn.Module):
         valid_mask_subpath: Optional[str] = None, # path to the valid mask
         vignette_subpath: Optional[str] = None, # path to the vignette mask
         scene_folder: Optional[str] = None, # path to the scene folder
+        depth_path: Optional[str] = None, # path to the depth map
+        non_rigid_segmask_subpath: Optional[str] = None, # path to the non-rigid segmentation mask
+        sam_subpath: Optional[str] = None, # path to the SAM segmentation mask
     ):
         super(Camera, self).__init__()
 
@@ -53,6 +56,9 @@ class Camera(nn.Module):
         self.seg_path = seg_path
         self.valid_mask_subpath = valid_mask_subpath
         self.vignette_subpath = vignette_subpath
+        self.depth_path = depth_path
+        self.non_rigid_segmask_subpath = non_rigid_segmask_subpath
+        self.sam_subpath = sam_subpath
         
         self.exposure = exposure
         self.gain = gain

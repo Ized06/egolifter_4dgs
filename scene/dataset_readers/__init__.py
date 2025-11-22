@@ -14,7 +14,7 @@ from .replica_semantic import readReplicaSemanticInfo
 from .nerfies import readNerfiesInfo
 
 from .aggregate import aggregate_scene_infos
-from .base import BasicPointCloud, SceneType, storePly
+from .base import BasicPointCloud, SceneType, storePly, add_points
 
 def get_scene_info(cfg_scene):
     assert os.path.exists(cfg_scene.source_path), f"Source path {cfg_scene.source_path} does not exist!"

@@ -1,0 +1,45 @@
+name: "gaussian_4d"
+sh_degree: 3
+dim_extra: 0
+white_background: !!bool True
+# To be overrided in the subclass
+contr_weight_mode: null
+contr_weight_thresh: null
+
+
+# 4DGS
+net_width: 128
+timebase_pe: 4
+defor_depth: 0
+posebase_pe: 10
+scale_rotation_pe: 2
+opacity_pe: 2
+timenet_width: 64
+timenet_output: 32
+bounds: 1.6
+plane_tv_weight: 0.0002
+time_smoothness_weight: 0.001
+l1_time_planes: 0.0001
+
+kplanes_config:
+  grid_dimensions: 2
+  input_coordinate_dim: 4
+  output_coordinate_dim: 32
+  resolution: [64, 64, 64, 150]
+
+multires: [1, 2]
+no_dx: !!bool false
+no_grid: !!bool false
+no_ds: !!bool false
+no_dr: !!bool false
+no_do: !!bool false
+no_dshs: !!bool false
+empty_voxel: !!bool false
+grid_pe: 0
+static_mlp: !!bool false
+apply_rotation: !!bool false
+add_points: !!bool false
+use_valia_mask: !!bool false
+def_rot_scale_only: !!bool false
+non_rigid_weight: 0.0
+initial_scale: 0.1

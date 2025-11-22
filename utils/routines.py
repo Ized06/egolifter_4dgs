@@ -11,6 +11,8 @@ import torch
 
 from scene import Scene
 from model import get_model
+from model.gaussians_4d import Gaussian4D
+from model.gaussians_4d_two_set_id import Gaussian4DTwoSetID
 from utils.system_utils import get_latest_ckpt
 
 def load_from_model_path(
@@ -56,8 +58,17 @@ def load_from_model_path(
         print(f"Loading checkpoint from {ckpt_path}")
         ckpt = torch.load(ckpt_path)
     
-    model.init_gaussians_size_from_state_dict(ckpt['state_dict'])
-    model.load_state_dict(ckpt['state_dict'])
+    if isinstance(model, Gaussian4D):
+        model_params = ckpt['gaussians']
+        model.gaussians.restore(model_params,cfg.opt)
+    elif isinstance(model, Gaussian4DTwoSetID):
+        model_params_1 = ckpt['gaussians']
+        model.gaussians.restore(model_params_1,cfg.opt)
+        model_params_2 = ckpt['gaussians_non_rigid']
+        model.gaussians_non_rigid.restore(model_params_2,cfg.opt)
+    else:
+        model.init_gaussians_size_from_state_dict(ckpt['state_dict'])
+        model.load_state_dict(ckpt['state_dict'])
     model.to("cuda").eval()
 
     return model, scene, cfg

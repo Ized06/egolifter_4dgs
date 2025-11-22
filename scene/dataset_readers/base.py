@@ -39,6 +39,8 @@ class SceneInfo:
     vignette_by_name: Optional[dict] = field(default_factory=dict)
     seg_static_ids: Optional[np.ndarray] = None
     seg_dynamic_ids: Optional[np.ndarray] = None
+    seg_human_ids: Optional[np.ndarray] = None
+    seg_real_dynamic_ids: Optional[np.ndarray] = None
     query_2dseg: Optional[dict] = None
 
 def load_K_Rt_from_P(filename, P=None):
@@ -135,3 +137,17 @@ def load_image_or_feat(image_path: str) -> Image.Image | np.ndarray:
             image = image.convert("RGB")
 
         return image
+
+def add_points(pointsclouds, xyz_min, xyz_max):
+    add_points = (np.random.random((100000, 3)))* (xyz_max-xyz_min) + xyz_min
+    add_points = add_points.astype(np.float32)
+    addcolors = np.random.random((100000, 3)).astype(np.float32)
+    addnormals = np.random.random((100000, 3)).astype(np.float32)
+    # breakpoint()
+    new_points = np.vstack([pointsclouds.points,add_points])
+    new_colors = np.vstack([pointsclouds.colors,addcolors])
+    new_normals = np.vstack([pointsclouds.normals,addnormals])
+    pointsclouds=pointsclouds._replace(points=new_points)
+    pointsclouds=pointsclouds._replace(colors=new_colors)
+    pointsclouds=pointsclouds._replace(normals=new_normals)
+    return pointsclouds

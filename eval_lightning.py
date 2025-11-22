@@ -40,7 +40,7 @@ def main(cfg_eval : DictConfig) -> None:
         devices=cfg.gpus, 
     )
     
-    for subset in ["test", "valid"]:
+    for subset in ["valid"]:
         loader = scene.get_data_loader(subset, shuffle=False)
         if len(loader) > 0:
             trainer.test(

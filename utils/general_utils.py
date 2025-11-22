@@ -64,7 +64,7 @@ def to_scalar(x):
         return x
 
 def check_dim_extra(dim_extra):
-    from diff_gaussian_rasterization import MAX_FEAT_CHANNELS
+    from diff_gaussian_rasterization_feature_depth import MAX_FEAT_CHANNELS
     if dim_extra > MAX_FEAT_CHANNELS:
         raise Exception(f"ERROR: dim_extra {dim_extra} is larger than MAX_FEAT_CHANNELS {MAX_FEAT_CHANNELS}. Consider rebuilding. ")
 

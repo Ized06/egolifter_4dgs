@@ -16,13 +16,16 @@ import torch
 import lightning as L
 from lightning.pytorch.loggers import WandbLogger
 
+os.environ["WANDB_MODE"] = "offline"
 import wandb
 
+from utils.general_utils import check_dim_extra
 from model import get_model
 from scene import Scene
-from callback.checkpoint import ModelCheckpoint
+from callback.checkpoint import ModelCheckpoint, ModelCheckpoint_4DGS, ModelCheckpoint_4DGS_Two_Set_ID, ModelCheckpoint_3D4DGS_Two_Set_ID
 
 from utils.eval_2dseg import eval_query_2dseg
+import pdb
 
 @hydra.main(version_base=None, config_path="conf", config_name="train")
 def main(cfg : DictConfig) -> None:
@@ -32,7 +35,8 @@ def main(cfg : DictConfig) -> None:
     os.makedirs(cfg.scene.model_path, exist_ok=True)
     os.makedirs(os.path.join(cfg.scene.model_path, "wandb"), exist_ok=True)
     
-    
+    check_dim_extra(cfg.model.dim_extra)
+
     os.makedirs(cfg.wandb.save_dir, exist_ok=True)
     logger = WandbLogger(
         project=cfg.wandb.project, 
@@ -51,19 +55,47 @@ def main(cfg : DictConfig) -> None:
     
     model = get_model(cfg, scene)
 
-    model.init_or_load_gaussians(
-        scene.scene_info.point_cloud,
-        scene.scene_info.nerf_normalization["radius"],
-        cfg.scene.model_path,
-        load_iteration = None,
-    )
+    if cfg.model.name == "gaussian_4d_two_set_id" or cfg.model.name == "gaussian_3d4d_two_set_id":
+        # Load the gaussians from the checkpoint
+        model.init_or_load_gaussians(
+            scene.scene_info.point_cloud,
+            scene.scene_info.point_cloud,
+            scene.scene_info.nerf_normalization["radius"],
+            cfg.scene.model_path,
+            load_iteration = None,
+        )
+
+        rigid_features = scene.scene_info.rigid_point_cloud_ids
+        rigid_feature_one_hot = torch.nn.functional.one_hot(torch.from_numpy(rigid_features).to(torch.int64), num_classes=model.gaussians.dim_extra)
+        model.gaussians.set_features_extra(rigid_feature_one_hot.float())
+        model.gaussians_non_rigid.set_features_extra(rigid_feature_one_hot.float())
+
+        model.gaussians._features_extra.requires_grad = False
+        model.gaussians_non_rigid._features_extra.requires_grad = False
+    else:
+        model.init_or_load_gaussians(
+            scene.scene_info.point_cloud,
+            scene.scene_info.nerf_normalization["radius"],
+            cfg.scene.model_path,
+            load_iteration = None,
+        )
 
     train_loader = scene.get_data_loader("train", shuffle=True, num_workers=cfg.scene.num_workers)
+    # train_loader_2 = scene.get_data_loader("train", shuffle=False, num_workers=cfg.scene.num_workers)
     valid_loader = scene.get_data_loader("valid", shuffle=False, num_workers=cfg.scene.num_workers)
     valid_novel_loader = scene.get_data_loader("valid_novel", shuffle=False, num_workers=cfg.scene.num_workers)
     
+    if cfg.model.name == 'gaussian_4d':
+        checkpoint_fn = ModelCheckpoint_4DGS
+    elif cfg.model.name == 'gaussian_4d_two_set_id':
+        checkpoint_fn = ModelCheckpoint_4DGS_Two_Set_ID
+    elif cfg.model.name == 'gaussian_3d4d_two_set_id':
+        checkpoint_fn = ModelCheckpoint_3D4DGS_Two_Set_ID
+    else:
+        checkpoint_fn = ModelCheckpoint
+
     # TODO: Resume from an existing checkpoint, if needed (currently it won't work)
-    checkpoint_callback = ModelCheckpoint(
+    checkpoint_callback = checkpoint_fn(
         dirpath=cfg.scene.model_path,
         filename="chkpnt{step}",
         save_top_k=-1,
@@ -106,12 +138,13 @@ def main(cfg : DictConfig) -> None:
             print("No 2D segmentation query found in the scene info. Skipping 2D segmentation evaluation.")
         else:
             # Copy the to a new model to avoid a weird memory illegal access error
-            model_eval = get_model(cfg, scene)
-            model_eval.init_gaussians_size_from_state_dict(model.state_dict())
-            model_eval.load_state_dict(model.state_dict())
-            model_eval = model_eval.eval().cuda()
+            # model_eval = get_model(cfg, scene)
+            # model_eval.init_gaussians_size_from_state_dict(model.state_dict())
+            # model_eval.load_state_dict(model.state_dict())
+            model_eval = model.eval().cuda()
             
-            for subset in ["test", "valid", "valid_novel", "train"]:
+            # for subset in ["test", "valid", "valid_novel", "train"]:
+            for subset in ["valid","train"]:
                 print(f"Evaluating subset: {subset} ...")
                 dataloader = scene.get_data_loader(subset, shuffle=False, num_workers=0, limit=200)
                 threshold_mode = "fixed"

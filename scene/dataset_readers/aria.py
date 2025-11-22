@@ -19,6 +19,7 @@ from scene.cameras import Camera
 
 from .base import SceneInfo, SceneType, getNerfppNorm, storePly, fetchPly
 from .mps_point_cloud_reader import read_global_point_cloud
+import pdb
 
 def read_aria_ply(points_path):
     # read pointcloud
@@ -128,6 +129,11 @@ def readAriaSceneInfo(
     # Iterate and create the Camera objects
     all_cam_list = []
     unique_devices = set()
+
+    raw_folder = os.path.join(input_folder, "images")
+    all_raw_images = sorted(os.listdir(raw_folder),key=lambda x: int(x[4:-4]))
+
+
     for idx, frame in enumerate(frames):
         image_path_full = str(input_folder / frame["image_path"])
         unique_devices.add(frame["device"])
@@ -179,6 +185,24 @@ def readAriaSceneInfo(
             if valid_mask_path.exists():
                 vignette_by_name[frame["vignette_subpath"]] = Image.open(str(vignette_path))
         
+        if cfg_scene.use_depth:
+            depth_dir = os.path.dirname(cam_args["seg_path"]).replace('masks',cfg_scene.depth_subpath)
+            depth_file_name = os.path.basename(cam_args["seg_path"]).replace('seg_','depth_')
+            cam_args["depth_path"] = os.path.join(depth_dir, depth_file_name)
+        if cfg_scene.use_non_rigid_segmask:
+            non_rigid_seg_dir = os.path.dirname(cam_args["seg_path"]).replace('masks',cfg_scene.non_rigid_segmask_subpath)
+            non_rigid_seg_file_name = os.path.basename(cam_args["seg_path"]).replace('seg_','rgb_').replace('.pkl.gz','.png')
+            cam_args["non_rigid_segmask_subpath"] = os.path.join(non_rigid_seg_dir, non_rigid_seg_file_name)
+        
+        if cfg_scene.use_sam_mask:
+            sam_mask_dir = os.path.dirname(cam_args["seg_path"]).replace('masks',cfg_scene.sam_mask_subpath)
+            if 'dev1' in cam_args["image_name"]:
+                sam_mask_name = '{:05d}.npy'.format(0)
+            else:
+                frame_idx = all_raw_images.index(os.path.basename(cam_args["image_name"]))
+                sam_mask_name = '{:05d}.npy'.format(frame_idx)
+            cam_args["sam_subpath"] = os.path.join(sam_mask_dir, sam_mask_name)
+
         cam = Camera(**cam_args)
 
         all_cam_list.append(cam)
@@ -275,6 +299,9 @@ def readAriaSceneInfo(
         dynamic_instances_ids = true_dynamic_instances_ids
         scene_info_args["seg_static_ids"] = static_instances_ids
         scene_info_args["seg_dynamic_ids"] = dynamic_instances_ids
+        scene_info_args["seg_human_ids"] = metadata["skeleton_instances_ids"]
+        real_dynamic_set = list(set(dynamic_instances_ids) - set(metadata["skeleton_instances_ids"]))
+        scene_info_args["seg_real_dynamic_ids"] = real_dynamic_set
 
     query_2dseg_path = input_folder / "2dseg_query.json"
     if query_2dseg_path.exists():

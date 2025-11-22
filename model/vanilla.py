@@ -23,15 +23,17 @@ from scene.dataset_readers import BasicPointCloud, storePly
 from scene import Scene
 
 # Switch to gsplat implementation
-from gaussian_renderer.gsplat import render
-from scene.gsplat_model import GsplatModel as GaussianModel
+# from gaussian_renderer.gsplat import render
+from gaussian_renderer import render
+# from scene.gsplat_model import GsplatModel as GaussianModel
+from scene.gaussian_model import GaussianModel
 
 from utils.loss_utils import l1_loss, l2_loss, ssim
 from utils.image_utils import psnr
 from utils.vis import concate_images_vis, feat_image_to_pca_vis
 from utils.system_utils import searchForMaxIteration
 from utils.general_utils import to_scalar
-
+import pdb
 
 def compute_recon_metrics(image, gt_image, mask = None):
     L_l1 = l1_loss(image, gt_image, mask=mask).mean().double()
@@ -359,19 +361,15 @@ class VanillaGaussian(L.LightningModule):
             # # Keep track of max radii in image-space for pruning
             self.gaussians.max_radii2D[visibility_filter] = torch.max(self.gaussians.max_radii2D[visibility_filter], radii[visibility_filter])
 
-            image = render_pkg["render"]
-            self.gaussians.add_densification_stats(viewspace_point_tensor, visibility_filter, image.shape[2], image.shape[1])
-
-            # # Use the gradient from both rendering images and rendering features
-            # vs_grad_norm = torch.norm(viewspace_point_tensor.grad[visibility_filter, :2], dim=-1, keepdim=True)
-
-            # # if render_pkg_feat is None or render_pkg_feat['viewspace_points'].grad is None:
-            # #     pass
-            # # else:
-            # #     vs_grad_norm_feat = torch.norm(render_pkg_feat['viewspace_points'].grad[visibility_filter, :2], dim=-1, keepdim=True)
-            # #     vs_grad_norm = vs_grad_norm + self.cfg.opt.densify_grad_feat_scale * vs_grad_norm_feat
-
-            # self.gaussians.add_densification_stats(vs_grad_norm, visibility_filter)
+            # Use the gradient from both rendering images and rendering features
+            vs_grad_norm = torch.norm(viewspace_point_tensor.grad[visibility_filter, :2], dim=-1, keepdim=True)
+            if render_pkg_feat is None or render_pkg_feat['viewspace_points'].grad is None:
+                pass
+            else:
+                vs_grad_norm_feat = torch.norm(render_pkg_feat['viewspace_points'].grad[visibility_filter, :2], dim=-1, keepdim=True)
+                vs_grad_norm = vs_grad_norm + self.cfg.opt.densify_grad_feat_scale * vs_grad_norm_feat
+                
+            self.gaussians.add_densification_stats(vs_grad_norm, visibility_filter)
 
             if iteration > self.cfg.opt.densify_from_iter and iteration % self.cfg.opt.densification_interval == 0:
                 size_threshold = 20 if iteration > self.cfg.opt.opacity_reset_interval else None
@@ -383,6 +381,38 @@ class VanillaGaussian(L.LightningModule):
         self.log_dict({
             'gaussians/total_points': float(self.gaussians.get_xyz.shape[0])
         }, on_step=True, on_epoch=False, logger=True)
+
+        # # # gssplat-based Densification
+        # if iteration < self.cfg.opt.densify_until_iter:
+        #     # # Keep track of max radii in image-space for pruning
+
+        #     # gssplat based
+        #     # self.gaussians.max_radii2D[visibility_filter] = torch.max(self.gaussians.max_radii2D[visibility_filter], radii[visibility_filter])
+
+        #     # image = render_pkg["render"]
+        #     # self.gaussians.add_densification_stats(viewspace_point_tensor, visibility_filter, image.shape[2], image.shape[1])
+
+        #     # # Use the gradient from both rendering images and rendering features
+        #     # vs_grad_norm = torch.norm(viewspace_point_tensor.grad[visibility_filter, :2], dim=-1, keepdim=True)
+
+        #     # # if render_pkg_feat is None or render_pkg_feat['viewspace_points'].grad is None:
+        #     # #     pass
+        #     # # else:
+        #     # #     vs_grad_norm_feat = torch.norm(render_pkg_feat['viewspace_points'].grad[visibility_filter, :2], dim=-1, keepdim=True)
+        #     # #     vs_grad_norm = vs_grad_norm + self.cfg.opt.densify_grad_feat_scale * vs_grad_norm_feat
+
+        #     # self.gaussians.add_densification_stats(vs_grad_norm, visibility_filter)
+
+        #     if iteration > self.cfg.opt.densify_from_iter and iteration % self.cfg.opt.densification_interval == 0:
+        #         size_threshold = 20 if iteration > self.cfg.opt.opacity_reset_interval else None
+        #         self.gaussians.densify_and_prune(self.cfg.opt.densify_grad_threshold, 0.005, self.scene.cameras_extent, size_threshold)
+            
+        #     if iteration % self.cfg.opt.opacity_reset_interval == 0 or (self.cfg.model.white_background and iteration == self.cfg.opt.densify_from_iter):
+        #         self.gaussians.reset_opacity()
+
+        # self.log_dict({
+        #     'gaussians/total_points': float(self.gaussians.get_xyz.shape[0])
+        # }, on_step=True, on_epoch=False, logger=True)
         
 
     def configure_optimizers(self):

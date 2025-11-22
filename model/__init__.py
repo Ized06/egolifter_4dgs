@@ -17,5 +17,14 @@ def get_model(cfg, scene):
     elif cfg.model.name == "gaussian_grouping":
         from .gaussian_grouping import GaussianGrouping
         return GaussianGrouping(cfg, scene)
+    elif cfg.model.name == "gaussian_4d":
+        from .gaussians_4d import Gaussian4D
+        return Gaussian4D(cfg, scene)
+    elif cfg.model.name == "gaussian_4d_two_set_id":
+        from .gaussians_4d_two_set_id import Gaussian4DTwoSetID
+        return Gaussian4DTwoSetID(cfg, scene)
+    elif cfg.model.name == "gaussian_3d4d_two_set_id":
+        from .gaussians_3d_4d_two_set_id import Gaussian3D4DTwoSetID
+        return Gaussian3D4DTwoSetID(cfg, scene)
     else:
         raise Exception(f"ERROR: Model {cfg.model.name} not implemented. ")

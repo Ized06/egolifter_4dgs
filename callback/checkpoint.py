@@ -6,6 +6,8 @@
 
 import os
 import lightning as L
+import torch
+import pdb
 
 class ModelCheckpoint(L.pytorch.callbacks.ModelCheckpoint):
     def _save_checkpoint(self, trainer: "L.Trainer", filepath: str) -> None:
@@ -19,3 +21,47 @@ class ModelCheckpoint(L.pytorch.callbacks.ModelCheckpoint):
         step = trainer.global_step
         save_path = os.path.join(self.dirpath, "point_cloud", f"iteration_{step}", "point_cloud.ply")
         trainer.model.save_point_cloud(save_path)
+
+class ModelCheckpoint_4DGS(L.pytorch.callbacks.ModelCheckpoint):
+    def _save_checkpoint(self, trainer: "L.Trainer", filepath: str) -> None:
+        '''
+        Here we customize the checkpointing behavior such that it also saves the Gaussians to a ply file.
+        This is purely for backward compatibility, but it's not an optimal behavior. 
+        '''
+
+        step = trainer.global_step
+        save_tensor = {
+            'gaussians': trainer.model.gaussians.capture(),
+            'step': step,
+        }
+        torch.save(save_tensor,filepath)
+
+class ModelCheckpoint_4DGS_Two_Set_ID(L.pytorch.callbacks.ModelCheckpoint):
+    def _save_checkpoint(self, trainer: "L.Trainer", filepath: str) -> None:
+        '''
+        Here we customize the checkpointing behavior such that it also saves the Gaussians to a ply file.
+        This is purely for backward compatibility, but it's not an optimal behavior. 
+        '''
+
+        step = trainer.global_step
+        save_tensor = {
+            'gaussians': trainer.model.gaussians.capture(),
+            'gaussians_non_rigid': trainer.model.gaussians_non_rigid.capture(),
+            'step': step,
+        }
+        torch.save(save_tensor,filepath)
+
+class ModelCheckpoint_3D4DGS_Two_Set_ID(L.pytorch.callbacks.ModelCheckpoint):
+    def _save_checkpoint(self, trainer: "L.Trainer", filepath: str) -> None:
+        '''
+        Here we customize the checkpointing behavior such that it also saves the Gaussians to a ply file.
+        This is purely for backward compatibility, but it's not an optimal behavior. 
+        '''
+
+        step = trainer.global_step
+        save_tensor = {
+            'gaussians': trainer.model.gaussians.capture(),
+            'gaussians_non_rigid': trainer.model.gaussians_non_rigid.capture(),
+            'step': step,
+        }
+        torch.save(save_tensor,filepath)

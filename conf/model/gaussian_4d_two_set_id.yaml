@@ -1,0 +1,59 @@
+name: "gaussian_4d_two_set_id"
+sh_degree: 3
+dim_extra: 0
+white_background: !!bool True
+# To be overrided in the subclass
+contr_weight_mode: null
+contr_weight_thresh: null
+
+
+# 4DGS
+net_width: 128
+timebase_pe: 2
+defor_depth: 0
+posebase_pe: 10
+scale_rotation_pe: 2
+opacity_pe: 2
+timenet_width: 32
+timenet_output: 1
+bounds: 1.6
+plane_tv_weight: 0.0002
+time_smoothness_weight: 0.001
+l1_time_planes: 0.0001
+
+kplanes_config:
+  grid_dimensions: 2
+  input_coordinate_dim: 4
+  output_coordinate_dim: 16
+  resolution: [64, 64, 64, 150]
+
+multires: [1, 2]
+no_dx: !!bool False
+no_grid: !!bool False
+no_ds: !!bool False
+no_dr: !!bool False
+no_do: !!bool False
+no_dshs: !!bool False
+empty_voxel: !!bool False
+grid_pe: 5
+static_mlp: !!bool False
+apply_rotation: !!bool False
+use_valid_mask: !!bool False
+add_points: !!bool False
+use_valia_mask: !!bool False
+def_rot_scale_only: !!bool False
+def_rot_scale_only_r1: !!bool False
+def_rot_scale_only_r2: !!bool False
+set1_static_only: !!bool False
+return_time_diff: !!bool False
+human_static: !!bool False
+
+
+non_rigid_weight: 1.0
+use_sam_mask: !!bool False
+use_id_feature: !!bool False
+feature_loss_type: 'crossentropy'
+blending_option: 'mask_guided_blending_seperate_supervision_with_edge_loss'
+render_combination: !!bool True
+initial_scale: 0.1
+ensemble_opimization_only: !!bool False

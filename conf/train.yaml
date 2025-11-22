@@ -53,6 +53,18 @@ scene:
   # Used for COLMAP, NerfSynthetic and Nerfies datasets
   eval: !!bool True # If true, evaluation/test set will be used
 
+  use_depth: !!bool False # If true, the depth map will be used for training
+  depth_subpath: 'depth_anythingV2'
+  depth_weight: 0.0
+  use_disparity: !!bool False # If true, the disparity map will be used for training
+  use_smooth_render_depth_pred_depth: !!bool False # Smoothness loss for depth prediction
+  depth_smooth_pred_depth_weight: 0.1 # Weight for the smoothness loss
+  use_z_value_depth: !!bool False # If true, the z value of the depth map will be used for training
+  depth_supervision: 'vanilla'
+  use_non_rigid_segmask: !!bool False # If true, the non-rigid segmentation mask will be used for training
+  non_rigid_segmask_subpath: 'images_mask2former_coco_large_wp'
+  use_sam_mask: !!bool False # If true, the SAM mask will be used for training
+  sam_mask_subpath: 'sam_segmask_ensemble'
 
 lift:
   use_contr: !!bool False # whether to turn on the mask contrastive learning
